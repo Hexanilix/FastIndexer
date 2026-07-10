@@ -10,10 +10,9 @@ namespace fidx {
 
     enum IndexFlag {
                  FILESIZE = 0b0000001,
-                  DATE_OC = 0b0000010,
-                 PATH_LEN = 0b0000100,
-        PATH_OPTIMISATION = 0b0001000,
-        SIZE_OPTIMISATION = 0b0010000
+                  FILE_CD = 0b0000010,
+        PATH_OPTIMISATION = 0b0000100,
+        SIZE_OPTIMISATION = 0b0001000
     };
 
     struct Options {
@@ -22,10 +21,23 @@ namespace fidx {
         const char* file = nullptr;
         const char* input = nullptr;
         const char* output = nullptr;
-        bool s_whole_path = false;
+        bool search_whole_path = false;
+        bool flag_filesize = true;
+        bool flag_file_cd = true;
+        bool flag_path_op = true;
+        bool flag_size_op = false;
 
         inline const char* getInput() const { return input == nullptr ? file : input; }
         inline const char* getOutput() const { return output == nullptr ? file : output; }
+
+        inline const char buildIndexFlags() const {
+            char r = 0;
+            if (flag_filesize) r |= FILESIZE;
+            if (flag_file_cd) r |= FILE_CD;
+            if (flag_path_op) r |= PATH_OPTIMISATION;
+            if (flag_size_op) r |= SIZE_OPTIMISATION;
+            return r;
+        }
     };
 
     struct cifstream {
@@ -103,9 +115,9 @@ namespace fidx {
         size_t filel = 0;
         size_t pathl = 0;
         size_t file_size = 0;
+        byte flags = 0;
         bool read_in_chunks = true;
         bool in_new_folder = false;
-        bool flags = false;
         IndexIterator(size_t chunk_size = DEFAULT_CHUNK_SIZE) {
             this->chunk_size = chunk_size > 0 ? chunk_size : DEFAULT_CHUNK_SIZE;
         }
@@ -220,11 +232,17 @@ namespace fidx {
             if (hasFlag(FILESIZE)) {
                 if (hasFlag(SIZE_OPTIMISATION)) {
                     const byte sl = buffer[i++];
+                    if (sl > sizeof(file_size)) {
+                        // malformed/corrupt size width byte
+                        //throw std::runtime_error("Invalid encoded file size at byte " + (i-1));
+                        std::cerr << "Invalid encoded file size (" << ((int)sl) << ") at byte " << (i-1) << '\n';
+                        return 0;
+                    }
                     file_size = 0;
-                    if (sl > 0) {
-                        i += sl;
-                        for (size_t j = 0; j < sl; j++)
-                            file_size |= ((size_t)(unsigned char)buffer[i - j]) << (8 * i);
+                    for (size_t j = 0; j < sl; ++j) {
+                        file_size |= static_cast<size_t>(
+                            static_cast<unsigned char>(buffer[i++])
+                        ) << (8 * j);
                     }
                 }
                 else if (i + 8 < size) {
@@ -241,12 +259,12 @@ namespace fidx {
                 else return readNextChunk() ? next(return_on_new_folder) : false;
             }
 
+            start = i;
             while (i < size && buffer[i] != '\n' && buffer[i] != '\r') i++;
             if (buffer[i] == '\r') i++;
 
             if (i >= size) return readNextChunk() ? next(return_on_new_folder) : false;
 
-            if (hasFlag(FILESIZE)) start += 8;
             memcpy(file_name, &buffer[start], filel = i - start);
             file_name[filel] = '\0';
             std::memcpy(&path[foldl+1], file_name, filel);

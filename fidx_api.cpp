@@ -3,6 +3,7 @@
 #include <string>
 #include <thread>
 #include <regex>
+#include <bit>
 
 #include "fidx_api.hpp"
 
@@ -39,7 +40,7 @@ namespace fidx {
         return len;
     }
 
-    static void worker(std::ostream& out, char fc, const fs::directory_entry dir, int options, char* buf) {
+    static void worker(std::ostream& out, const fs::directory_entry dir, int options, char* buf) {
         wstr2c(dir.path().wstring(), buf);
         out.put('|');
         out.write(buf, strlen(buf));
@@ -60,14 +61,26 @@ namespace fidx {
                         wstr2c(entry.path().filename().wstring(), buf);
                         if (options & FILESIZE) {
                             size_t size = entry.file_size();
-                            out.put((size >> 56) & 0xFF);
-                            out.put((size >> 48) & 0xFF);
-                            out.put((size >> 40) & 0xFF);
-                            out.put((size >> 32) & 0xFF);
-                            out.put((size >> 24) & 0xFF);
-                            out.put((size >> 16) & 0xFF);
-                            out.put((size >> 8) & 0xFF);
-                            out.put(size & 0xFF);
+                            if (options & SIZE_OPTIMISATION) {
+                                if (size == 0) out.put(0);
+                                else {
+                                    const byte byte_count = (std::bit_width(size) + 7) / 8;
+                                    out.put(byte_count);
+                                    for (byte i = 0; i < byte_count; ++i) {
+                                        out.put(static_cast<char>((size >> (8 * i)) & 0xFF));
+                                    }
+                                }
+                            }
+                            else {
+                                out.put((size >> 56) & 0xFF);
+                                out.put((size >> 48) & 0xFF);
+                                out.put((size >> 40) & 0xFF);
+                                out.put((size >> 32) & 0xFF);
+                                out.put((size >> 24) & 0xFF);
+                                out.put((size >> 16) & 0xFF);
+                                out.put((size >> 8) & 0xFF);
+                                out.put(size & 0xFF);
+                            }
                         }
                         out.write(buf, strlen(buf));
                         out.put('\n');
@@ -85,7 +98,7 @@ namespace fidx {
                     it.increment(ec);
                 }
             }
-            for (const fs::directory_entry de : directories) worker(out, fc, de, options, buf);
+            for (const fs::directory_entry de : directories) worker(out, de, options, buf);
         } catch (const std::exception& e) {
             std::cerr << "Error during iteration: " << e.what() << '\n';
         }
@@ -110,7 +123,7 @@ namespace fidx {
             outp = &fout;
         }
 
-        char modif = FILESIZE;
+        char modif = options.buildIndexFlags();
 
         std::ostream& out = *outp;
 
@@ -118,7 +131,7 @@ namespace fidx {
             fs::directory_entry dir_entry(path);
             out.put(modif);
             char buf[256]{ 0 };
-            worker(out, path[0], dir_entry, modif, buf);
+            worker(out, dir_entry, modif, buf);
             // just in case
             out.seekp(0);
             out.put(modif);

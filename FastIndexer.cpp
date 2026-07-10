@@ -76,15 +76,17 @@ inline Hook FLAGS[] = {
     { &options.file, "--file", true }, { &options.file, "-f", true },
     { &options.input, "--input", true }, { &options.input, "-i", true },
     { &options.output, "--output", true }, { &options.output, "-o", true },
-    { &options.s_whole_path, "--search-path" }, { &options.s_whole_path, "-sp" }
+    { &options.search_whole_path, "--search-path" }, { &options.search_whole_path, "-sp" },
+
+    { &options.flag_size_op, "--size-optimisation" }, { &options.search_whole_path, "-sizeop" }
 };
 inline size_t FLAG_LEN = sizeof(FLAGS) / sizeof(Hook);
 
 int main(int argc, const char* argv[]) {
 
-    //options.file = "C:\\*";
-    //probeHeader(options);
-    //return 1;
+    //fidx::IndexIterator it("C:\\.index");
+    //while (it.next()) {}
+    //return 0;
 
     // TODO: maybe interactive cli
     if (argc <= 1) {

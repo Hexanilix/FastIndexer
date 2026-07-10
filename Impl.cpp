@@ -99,7 +99,7 @@ void searchIndex(const char* pattern, Options options) {
     const size_t ssize = strlen(pattern);
     for (IndxItRecord* r : its) {
         IndexIterator* it = r->it;
-        if (options.s_whole_path) while (it->next()) {
+        if (options.search_whole_path) while (it->next()) {
             if (find(it->path, it->pathl, pattern, ssize) != -1) {
                 matches++;
                 it->printF();
@@ -118,7 +118,7 @@ void searchIndex(const char* pattern, Options options) {
         delete r;
     }
 
-    std::cout << "Found " << matches << " matches in " << its.size() << " files. ";
+    std::cout << "Found " << matches << " matches in " << its.size() << " files\n";
 }
 
 void searchIndexRegex(const char* regex, Options options) {
@@ -128,7 +128,7 @@ void searchIndexRegex(const char* regex, Options options) {
     std::regex regex_obj = std::regex(regex);
     for (IndxItRecord* r : its) {
         IndexIterator* it = r->it;
-        if (options.s_whole_path) while (it->next())
+        if (options.search_whole_path) while (it->next())
             if (std::regex_search(it->path, regex_obj)) {
                 matches++;
                 it->printF();
@@ -173,13 +173,18 @@ void probeHeader(fidx::Options options) {
         IndexIterator* it = r->it;
 
         std::cout << r->path << ":\n"
-            << "Flags: " << static_cast<int>(it->flags) << " | ";
-        if (it->hasFlag(IndexFlag::FILESIZE)) std::cout << "FILESIZE";
-        if (it->hasFlag(IndexFlag::DATE_OC)) std::cout << "DATE_OC";
-        if (it->hasFlag(IndexFlag::PATH_LEN)) std::cout << "PATH_LEN";
-        if (it->hasFlag(IndexFlag::PATH_OPTIMISATION)) std::cout << "PATH_OPTIMISATION";
-        if (it->hasFlag(IndexFlag::SIZE_OPTIMISATION)) std::cout << "SIZE_OPTIMISATION";
-        std::cout << "\nSize " << it->total_size << " bytes\n\n";
+            << "Flags: " << static_cast<int>(it->flags) << " |";
+        if (it->hasFlag(IndexFlag::FILESIZE))           std::cout << " FILESIZE";
+        if (it->hasFlag(IndexFlag::FILE_CD))            std::cout << " DATE_OC";
+        if (it->hasFlag(IndexFlag::PATH_OPTIMISATION))  std::cout << " PATH_OPTIMISATION";
+        if (it->hasFlag(IndexFlag::SIZE_OPTIMISATION))  std::cout << " SIZE_OPTIMISATION";
+
+        std::cout << "\nSize ";
+        if (it->total_size > 1000000000) std::cout << (std::ceil(((((double)it->total_size) / 1000000000) * 100)) / 100) << " GB";
+        else if (it->total_size > 1000000) std::cout << (std::ceil(((((double)it->total_size) / 1000000) * 100)) / 100) << " MB";
+        else if (it->total_size > 1000) std::cout << (std::ceil(((((double)it->total_size) / 1000) * 100)) / 100) << " KB";
+        else std::cout << it->total_size << " Bytes";
+        std::cout << "\n\n";
     }
 
     for (IndxItRecord* r : its) {
