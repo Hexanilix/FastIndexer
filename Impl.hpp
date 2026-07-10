@@ -1,0 +1,11 @@
+#pragma once
+
+#include "fidx_api.hpp"
+
+void searchIndex(const char* pattern, fidx::Options options);
+
+void searchIndexRegex(const char* regex, fidx::Options options);
+
+void countFiles(fidx::Options options);
+
+void probeHeader(fidx::Options options);
