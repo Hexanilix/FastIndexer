@@ -100,7 +100,7 @@ void searchIndex(const char* pattern, Options options) {
     for (IndxItRecord* r : its) {
         IndexIterator* it = r->it;
         if (options.search_whole_path) while (it->next()) {
-            if (find(it->path, it->pathl, pattern, ssize) != -1) {
+            if (find(it->full_path, it->pathl, pattern, ssize) != -1) {
                 matches++;
                 it->printF();
             }
@@ -118,26 +118,29 @@ void searchIndex(const char* pattern, Options options) {
         delete r;
     }
 
-    std::cout << "Found " << matches << " matches in " << its.size() << " files\n";
+    std::cout << "Found " << matches << " matches in " << its.size() << (its.size() == 1 ? " file" : " files") << '\n';
 }
 
 void searchIndexRegex(const char* regex, Options options) {
 
+    std::regex regex_obj = std::regex(regex);
+
     size_t matches = 0;
     std::vector<IndxItRecord*> its = getIterators(options.getInput());
-    std::regex regex_obj = std::regex(regex);
     for (IndxItRecord* r : its) {
         IndexIterator* it = r->it;
-        if (options.search_whole_path) while (it->next())
-            if (std::regex_search(it->path, regex_obj)) {
+        if (options.search_whole_path) while (it->next()) {
+            if (std::regex_search(it->full_path, regex_obj)) {
                 matches++;
                 it->printF();
             }
-        else while (it->next())
+        }
+        else while (it->next()) {
             if (std::regex_search(it->file_name, regex_obj)) {
                 matches++;
                 it->printF();
             }
+        }
     }
 
     for (IndxItRecord* r : its) {
@@ -180,10 +183,12 @@ void probeHeader(fidx::Options options) {
         if (it->hasFlag(IndexFlag::SIZE_OPTIMISATION))  std::cout << " SIZE_OPTIMISATION";
 
         std::cout << "\nSize ";
-        if (it->total_size > 1000000000) std::cout << (std::ceil(((((double)it->total_size) / 1000000000) * 100)) / 100) << " GB";
-        else if (it->total_size > 1000000) std::cout << (std::ceil(((((double)it->total_size) / 1000000) * 100)) / 100) << " MB";
-        else if (it->total_size > 1000) std::cout << (std::ceil(((((double)it->total_size) / 1000) * 100)) / 100) << " KB";
-        else std::cout << it->total_size << " Bytes";
+        if (it->total_size > 1000) {
+            if (it->total_size > 1000000000) std::cout << (std::ceil(((((double)it->total_size) / 1000000000) * 100)) / 100) << " GB ";
+            else if (it->total_size > 1000000) std::cout << (std::ceil(((((double)it->total_size) / 1000000) * 100)) / 100) << " MB";
+            else std::cout << (std::ceil(((((double)it->total_size) / 1000) * 100)) / 100) << " KB";
+            std::cout << " (" << it->total_size << " bytes)";
+        } else std::cout << it->total_size << " Bytes";
         std::cout << "\n\n";
     }
 
@@ -247,7 +252,6 @@ static void copyIfMissing(const char* source, const char* indexes, const char* d
         init++;
         bool copy = true;
         for (IndexIterator* iterator : its) {
-            (*iterator).seekp(0);
             while ((*iterator).next()) {
                 if ((*iterator).file_size == it.file_size) {
                     total++;
@@ -325,7 +329,6 @@ static void removeDuplicates(const char* sources) {
     std::vector<std::string> duplicates;
 
     for (IndexIterator* it : its) {
-        it->seekp(0);
         while (it->next()) {
             std::string name(it->file_name, it->filel);
             size_t size = it->file_size;
@@ -337,8 +340,8 @@ static void removeDuplicates(const char* sources) {
             }
             else if (found->second == size) {
                 // Duplicate (same name, same size)
-                std::cout << "Duplicate found: " << it->path << '\n';
-                duplicates.push_back(std::string(it->path, it->pathl));
+                std::cout << "Duplicate found: " << it->full_path << '\n';
+                duplicates.push_back(std::string(it->full_path, it->pathl));
             }
         }
     }
@@ -521,7 +524,6 @@ static void compare(const char* source, const char* dest) {
     IndexIterator dit(dest, false);
     while (sit.next()) {
         total++;
-        dit.seekp(0);
         while (dit.next())
             if (!strcmp(sit.file_name, dit.file_name) && sit.file_size == dit.file_size)
                 matches++;

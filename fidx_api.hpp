@@ -25,13 +25,14 @@ namespace fidx {
         bool flag_filesize = true;
         bool flag_file_cd = true;
         bool flag_path_op = true;
-        bool flag_size_op = false;
+        bool flag_size_op = true;
+        bool yes = false;
 
         inline const char* getInput() const { return input == nullptr ? file : input; }
         inline const char* getOutput() const { return output == nullptr ? file : output; }
 
-        inline const char buildIndexFlags() const {
-            char r = 0;
+        inline uint8_t buildIndexFlags() const {
+            uint8_t r = 0;
             if (flag_filesize) r |= FILESIZE;
             if (flag_file_cd) r |= FILE_CD;
             if (flag_path_op) r |= PATH_OPTIMISATION;
@@ -104,13 +105,12 @@ namespace fidx {
         char* buffer = nullptr;
         char* folder = new char[512];
         char* file_name = new char[512];
-        char* path = new char[1024];
+        char* full_path = new char[1024];
         size_t i = 0;
         size_t chunk_size = DEFAULT_CHUNK_SIZE;
         size_t offset = 0;
         size_t total_size = 0;
         size_t size = 0;
-        size_t start = 0;
         size_t foldl = 0;
         size_t filel = 0;
         size_t pathl = 0;
@@ -160,7 +160,7 @@ namespace fidx {
 
             this->buffer = new char[read_in_chunks ? chunk_size : total_size];
 
-            if (read_in_chunks) readNextChunk();
+            if (read_in_chunks) readChunk(0);
             else {
                 (*file_stream).seekg(offset, 0);
                 (*file_stream).read(this->buffer, total_size);
@@ -173,13 +173,12 @@ namespace fidx {
             flags = buffer[0];
 
             i++;
-            start = i;
         }
         ~IndexIterator() {
             if (buffer != nullptr) delete[] buffer;
             delete[] folder;
             delete[] file_name;
-            delete[] path;
+            delete[] full_path;
             if (file_stream != nullptr) {
                 (*file_stream).close();
                 delete file_stream;
@@ -187,55 +186,65 @@ namespace fidx {
         }
         // Flags
         inline bool hasFlag(IndexFlag flag) const { return (flags & flag) != 0; }
-        bool readNextChunk() {
-            if (!read_in_chunks) return false;
-            offset += i - (i - start);
-            if (offset >= total_size) return false;
 
-            size_t read_len = chunk_size;
-            if (offset + read_len > total_size) read_len = total_size - offset;
-            (*file_stream).seekg(offset, std::ios::beg);
+        // Index
+        bool readChunk(size_t cursor, size_t len = 0) {
+            if (!read_in_chunks) return false;
+            if (cursor >= total_size) return false;
+
+            size_t read_len = len == 0 ? chunk_size : len;
+            if (cursor + read_len > total_size) read_len = total_size - cursor;
+            (*file_stream).seekg(cursor, std::ios::beg);
             (*file_stream).read(this->buffer, read_len);
 
             size = read_len;
             i = 0;
-            start = 0;
-            file_size = 0;
+            offset = cursor;
 
             return true;
         }
+        bool ensureChunk(size_t len = 0) {
+            return i + len < size || readChunk(offset + i);
+        }
+        inline bool eof() const {
+            return offset + i >= total_size;
+        }
+
         void printF() const {
-            std::cout.write(path, pathl);
+            std::cout.write(full_path, pathl);
             if (hasFlag(FILESIZE)) std::cout << '\t' << (file_size) << " bytes";
             std::cout.put('\n');
         }
-        void seekp(const long long index) {
-            start = (i = index < 0 ? 0 : index);
-            if (read_in_chunks) offset = (start / chunk_size) * chunk_size;
-        }
+        size_t lastn = 0;
         bool next(const bool return_on_new_folder = false) {
+            
             in_new_folder = false;
-            while (i < size && buffer[i] == '|') {
-                while (++i < size && buffer[i] != '\n' && buffer[i] != '\r');
-                if (i >= size) return readNextChunk() ? next(return_on_new_folder) : false;
-                foldl = i - start - 1;
-                if (buffer[i] == '\r') i++;
-                std::memcpy(folder, &buffer[start + 1], foldl);
+            while (ensureChunk() && buffer[i] == '|') {
+                foldl = 0;
+                i++;
+                while (ensureChunk() && buffer[i] != '\n') {
+                    folder[foldl++] = buffer[i++];
+                }
+                if (eof()) return false;
+                lastn = offset + i;
+
                 folder[foldl] = '\0';
-                std::memcpy(path, folder, foldl);
-                path[foldl] = '\\';
-                start = ++i;
+                std::memcpy(full_path, folder, foldl);
+                full_path[foldl] = '\\';
                 in_new_folder = true;
+                i++;
                 if (return_on_new_folder) return true;
             }
+            if (eof()) return false;
 
             if (hasFlag(FILESIZE)) {
+                if (!ensureChunk(8)) return false;
                 if (hasFlag(SIZE_OPTIMISATION)) {
-                    const byte sl = buffer[i++];
-                    if (sl > sizeof(file_size)) {
+                    const uint8_t sl = buffer[i++];
+                    if (sl > 8) {
                         // malformed/corrupt size width byte
-                        //throw std::runtime_error("Invalid encoded file size at byte " + (i-1));
-                        std::cerr << "Invalid encoded file size (" << ((int)sl) << ") at byte " << (i-1) << '\n';
+                        // throw std::runtime_error("Invalid encoded file size at byte " + (i-1));
+                        std::cerr << "Invalid encoded file size (" << ((int)sl) << ") at byte " << (offset+i) << ", which is " << (i - (lastn - offset)) << " bytes after \\n" << '\n';
                         return 0;
                     }
                     file_size = 0;
@@ -256,20 +265,19 @@ namespace fidx {
                         (((size_t)(unsigned char)buffer[i++]) << 8) |
                         ((size_t)(unsigned char)buffer[i++]);
                 }
-                else return readNextChunk() ? next(return_on_new_folder) : false;
             }
+            
+            filel = 0;
+            while (ensureChunk() && buffer[i] != '\n') {
+                file_name[filel++] = buffer[i++];
+            }
+            if (eof()) return false;
+            lastn = offset + i;
+            i++;
 
-            start = i;
-            while (i < size && buffer[i] != '\n' && buffer[i] != '\r') i++;
-            if (buffer[i] == '\r') i++;
-
-            if (i >= size) return readNextChunk() ? next(return_on_new_folder) : false;
-
-            memcpy(file_name, &buffer[start], filel = i - start);
             file_name[filel] = '\0';
-            std::memcpy(&path[foldl+1], file_name, filel);
-            path[pathl = foldl + filel + 1] = '\0';
-            start = ++i;
+            std::memcpy(&full_path[foldl+1], file_name, filel);
+            full_path[pathl = foldl + filel + 1] = '\0';
             return true;
         }
         long long lf = 0;

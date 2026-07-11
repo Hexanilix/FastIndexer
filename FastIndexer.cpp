@@ -18,79 +18,102 @@ using namespace fidx;
 namespace fs = std::filesystem;
 using namespace std;
 
-static void printHelp() {
-    cout << R"(
-Note: User-supplied values are shown in []. Do not include brackets.
+inline const char* HELP_MSG = R"(
+[] - Represent a user provided value
 
-Global options:
-  -f [file]     Working index file.
-                Special values:
-                  *        All files
-                  *i       All .index files
-                  *r/[re]  Files matching regex
+IO:
+  -o [path]   Output index file. If -i and -f are not specified stdout is used 
+  -i [path]   Input/Source index file(s)
+  -f [path]   Global working index file. Used as default for -i and -o
+    Wildcards (-i and -f only):
+    | *         All files
+    | *i        All .index files
+    | >[value]  Treat [value] as regex
 
-Commands:
-  out
-      Print the contents of the selected index file(s).
 
-    index [path]
-      Index all files under [path] and write results to the output file.
-      If output is 'cout', results are printed to stdout.
+Indexing and search:
+  index [path]      Index all files under [path] and write results to the output file.
+  |                   If output is 'cout' or is not specified, results are printed to stdout. 
 
-    query [value]
-      Search indexed files.
-      By default, matches file name only.
+  query [value]     Search indexed files for matches in the file name
+  | options:
+  |   >[value]    Treat [value] as regex
+  |   -swp        Searches whole path (includes slashes)
 
-    Query options:
-      -r            Treat [value] as regex
-      -a            Match against full file path
-)
+Operations
+| [src] (honors -swp):
+|   *           Everything
+|   >[value]    Files matching regex
+|   [value]     Standard match
+|
+| [dest]    an existing folder or index file
+\:
+  duplicates [src] [dest]   Finds duplicate src files in dest (includes subfolders) 
+  | options:
+  |   -nosf     No subfolders
+
+  copy [src] [dest]     Copies src files to the destination folder (includes subfolders)
+  | options:
+  |   -nosf     No subfolders
+  |   -ovcp     (overwrites existing files)
+        
+Misc:
+  out       Print the indexed contents of the selected index file(s).
+  | options:
+  |   -o    Output file ('stdout' to output to the console)
 )";
-}
-//static void printHelp() {
-//    cout << 
-//        "Note that user values are represented in [], don't add brakets in your params.\n"
-//        "Options:\n"
-//        "\t-f\tDefining the working file. Additionally:\n"
-//        "\t'*' all .index files\n"
-//        "\t'*a' all files\n"
-//        "\t'*r/[regex]' filters by regex\n"
-//        "\n"
-//        "\tout\tPrints out the content of the index file (or files fitting the wildcard)\n"
-//        "\tindex [path]\tSaves the paths and sizes of all files in the path into a file. If the file is defines as 'cout', the result will be printed to console.\n"
-//        "\n"
-//        "\tquery [value]\tSearch the file name for some string. By default, only the file name is queried\n"
-//        "\t-r\tQuery via regex\n"
-//        "\t-a\tQuery the whole file path\n";
-//}
 
 
 inline fidx::Options options;
+enum class HookType {
+    String,
+    Boolean,
+    RBoolean
+};
+
 struct Hook {
     void* ptr;
     const char* name;
-    bool expect_value = false;
+    HookType type = HookType::Boolean;
 };
 
 inline Hook FLAGS[] = {
-    { &options.file, "--file", true }, { &options.file, "-f", true },
-    { &options.input, "--input", true }, { &options.input, "-i", true },
-    { &options.output, "--output", true }, { &options.output, "-o", true },
+    { &options.yes, "--yes" }, { &options.yes, "-y" },
+
+    { &options.file, "--file", HookType::String }, { &options.file, "-f", HookType::String },
+    { &options.input, "--input", HookType::String }, { &options.input, "-i", HookType::String },
+    { &options.output, "--output", HookType::String }, { &options.output, "-o", HookType::String },
     { &options.search_whole_path, "--search-path" }, { &options.search_whole_path, "-sp" },
 
-    { &options.flag_size_op, "--size-optimisation" }, { &options.search_whole_path, "-sizeop" }
+    { &options.flag_filesize, "--no-filesize", HookType::RBoolean }, { &options.flag_filesize, "-nfsize", HookType::RBoolean },
+    { &options.flag_file_cd, "--no-file-creation-date", HookType::RBoolean }, { &options.flag_file_cd, "-nfcd", HookType::RBoolean },
+    { &options.flag_path_op, "--no-path-optimisation", HookType::RBoolean }, { &options.flag_path_op, "-npop", HookType::RBoolean },
+    { &options.flag_size_op, "--no-size-optimisation", HookType::RBoolean }, { &options.flag_size_op, "-nsop", HookType::RBoolean }
 };
 inline size_t FLAG_LEN = sizeof(FLAGS) / sizeof(Hook);
 
 int main(int argc, const char* argv[]) {
 
     //fidx::IndexIterator it("C:\\.index");
-    //while (it.next()) {}
+    //for (size_t i = 0; i < 20; i++)
+    //{
+    //    it.next();
+    //    it.printF();
+    //}
+    //while (it.next());
+
+    //std::ifstream in("C:\\.index", std::ios::binary);
+    //char c[128];
+    //in.seekg(41943031);
+    //in.read(c, 128);
+    //c[127] = '\0';
+    //std::cout << c << '\n';
+
     //return 0;
 
     // TODO: maybe interactive cli
     if (argc <= 1) {
-        printHelp();
+        std::cout << HELP_MSG << '\n';
         return 0;
     }
 
@@ -107,14 +130,14 @@ int main(int argc, const char* argv[]) {
 
             if (strcmp(arg, hook.name) == 0) {
                 not_found = false;
-                if (hook.expect_value) {
+                if (hook.type == HookType::String) {
                     if (i + 1 < argc) *((const char**) hook.ptr) = argv[++i];
                     else {
                         std::cerr << "Flag " << hook.name << " expects a value\n";
                         return 1;
                     }
                 }
-                else *((bool*)hook.ptr) = true;
+                else *((bool*)hook.ptr) = hook.type == HookType::Boolean;
                 break;
             }
         }
@@ -132,7 +155,7 @@ int main(int argc, const char* argv[]) {
             for (size_t j = 0; j < FLAG_LEN; j++) {
                 Hook hook = FLAGS[j];
                 if (strcmp(arg, hook.name) == 0) {
-                    if (hook.expect_value) i++;
+                    if (hook.type == HookType::String) i++;
                     break;
                 }
             }
@@ -150,13 +173,17 @@ int main(int argc, const char* argv[]) {
         }
         else if (!strcmp(argv[i], "find")) {
             if (i + 1 >= argc) {
-                cout << "No pattern provided";
+                cout << "No pattern provided\n";
                 return 1;
             }
 
             const char* pattern = argv[++i];
             if (strlen(pattern) == 0) {
-                std::cerr << "Invalid patter provided";
+                std::cerr << "Invalid patter provided\n";
+                return 1;
+            }
+            if (options.getInput() == nullptr) {
+                std::cerr << "No input file(s) provided\n";
                 return 1;
             }
             cout << "Searching " << options.getInput() << "...\n";

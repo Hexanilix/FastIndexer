@@ -40,7 +40,7 @@ namespace fidx {
         return len;
     }
 
-    static void worker(std::ostream& out, const fs::directory_entry dir, int options, char* buf) {
+    static void worker(std::ostream& out, const fs::directory_entry dir, uint8_t options, char* buf) {
         wstr2c(dir.path().wstring(), buf);
         out.put('|');
         out.write(buf, strlen(buf));
@@ -64,9 +64,9 @@ namespace fidx {
                             if (options & SIZE_OPTIMISATION) {
                                 if (size == 0) out.put(0);
                                 else {
-                                    const byte byte_count = (std::bit_width(size) + 7) / 8;
+                                    const uint8_t byte_count = (std::bit_width(size) + 7) / 8;
                                     out.put(byte_count);
-                                    for (byte i = 0; i < byte_count; ++i) {
+                                    for (uint8_t i = 0; i < byte_count; ++i) {
                                         out.put(static_cast<char>((size >> (8 * i)) & 0xFF));
                                     }
                                 }
@@ -123,7 +123,7 @@ namespace fidx {
             outp = &fout;
         }
 
-        char modif = options.buildIndexFlags();
+        uint8_t modif = options.buildIndexFlags();
 
         std::ostream& out = *outp;
 
