@@ -1,4 +1,3 @@
-#include <windows.h>
 #include <chrono>
 #include <vector>
 #include <thread>
@@ -145,8 +144,15 @@ int main(int argc, const char* argv[]) {
                 cout << "No path to index provided";
                 return 1;
             }
-            cout << "Indexing " << argv[i] << " to " << options.getOutput() << "...\n";
-            indexFolder(argv[i], options);
+            bool indexed = false;
+            for (i; i < argc; i++) {
+                size_t argl = strlen(argv[i]);
+                if (argl > 0 && argv[i][0] != '-') {
+                    cout << "Indexing " << argv[i] << " to " << options.getOutput() << "...\n";
+                    indexFolder(argv[i], options, indexed);
+                    indexed = true;
+                }
+            }
         }
         else if (!strcmp(argv[i], "find")) {
             if (i + 1 >= argc) {

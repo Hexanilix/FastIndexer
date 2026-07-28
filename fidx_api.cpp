@@ -104,15 +104,22 @@ namespace fidx {
         }
     }
 
-    void indexFolder(const char* path, Options options) {
-
+    void indexFolder(const char* path, Options options, bool append) {
         std::ofstream fout;
         std::ostream* outp = nullptr;
 
         if (!options.getOutput() || !strcmp(options.getOutput(), "cout")) {
             outp = &std::cout;
-        } else {
-            fout.open(options.getOutput(), std::ios::binary);
+        }
+        else {
+            std::ios::openmode mode = std::ios::binary;
+
+            if (append)
+                mode |= std::ios::app;   // append to existing file
+            else
+                mode |= std::ios::trunc; // create/overwrite file
+
+            fout.open(options.getOutput(), mode);
             fout.rdbuf()->pubsetbuf(new char[1 << 24], 1 << 24);
 
             if (!fout) {
@@ -124,21 +131,21 @@ namespace fidx {
         }
 
         char modif = options.buildIndexFlags();
-
         std::ostream& out = *outp;
 
         try {
             fs::directory_entry dir_entry(path);
-            out.put(modif);
-            char buf[256]{ 0 };
+
+            if (!append) out.put(modif);
+
+            char buf[256]{};
             worker(out, dir_entry, modif, buf);
-            // just in case
-            out.seekp(0);
-            out.put(modif);
-        } catch (const std::exception& e) {
+
+            if (!append) out.flush();
+        }
+        catch (const std::exception& e) {
             std::cerr << "Error during start: " << e.what() << '\n';
         }
-
     }
 
 }
