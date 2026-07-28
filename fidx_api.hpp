@@ -88,7 +88,9 @@ namespace fidx {
     char* wstr2c(const std::wstring ws, char* buf);
 
     char* getBytes(const char* file, char* buffer, long long buffer_size, long long* size);
+#ifdef _WIN32
     char* getBytes(const wchar_t* file, char* buffer, long long buffer_size, long long* size);
+#endif
 
     long long find(const char* haystack, const size_t hay_size, const char* needle, const size_t needle_size);
 
@@ -115,7 +117,7 @@ namespace fidx {
         size_t filel = 0;
         size_t pathl = 0;
         size_t file_size = 0;
-        byte flags = 0;
+        unsigned char flags = 0;
         bool read_in_chunks = true;
         bool in_new_folder = false;
         IndexIterator(size_t chunk_size = DEFAULT_CHUNK_SIZE) {
@@ -125,8 +127,10 @@ namespace fidx {
         IndexIterator(std::string file, size_t chunk_size = DEFAULT_CHUNK_SIZE) : IndexIterator(new std::ifstream(file, std::ios::binary), true, chunk_size) {}
         IndexIterator(std::filesystem::path file, size_t chunk_size = DEFAULT_CHUNK_SIZE) : IndexIterator(new std::ifstream(file, std::ios::binary), true, chunk_size) {}
         IndexIterator(const char* file, bool read_in_chunks, size_t chunk_size = DEFAULT_CHUNK_SIZE) : IndexIterator(new std::ifstream(file, std::ios::binary), read_in_chunks, chunk_size) {}
+#ifdef _WIN32
         IndexIterator(const wchar_t* file, size_t chunk_size = DEFAULT_CHUNK_SIZE) : IndexIterator(new std::ifstream(file, std::ios::binary), true, chunk_size) {}
         IndexIterator(const wchar_t* file, bool read_in_chunks, size_t chunk_size = DEFAULT_CHUNK_SIZE) : IndexIterator(new std::ifstream(file, std::ios::binary), read_in_chunks, chunk_size) {}
+#endif
         IndexIterator(std::ifstream* stream, bool read_in_chunks, size_t chunk_size = DEFAULT_CHUNK_SIZE) { open(stream, read_in_chunks, chunk_size); }
         IndexIterator(const IndexIterator&) = delete;
         IndexIterator& operator=(const IndexIterator&) = delete;
@@ -240,8 +244,8 @@ namespace fidx {
             if (hasFlag(FILESIZE)) {
                 if (!ensureChunk(8)) return false;
                 if (hasFlag(SIZE_OPTIMISATION)) {
-                    const uint8_t sl = buffer[i++];
-                    if (sl > 8) {
+                    const unsigned char sl = buffer[i++];
+                    if (sl > sizeof(file_size)) {
                         // malformed/corrupt size width byte
                         // throw std::runtime_error("Invalid encoded file size at byte " + (i-1));
                         std::cerr << "Invalid encoded file size (" << ((int)sl) << ") at byte " << (offset+i) << ", which is " << (i - (lastn - offset)) << " bytes after \\n" << '\n';
@@ -303,5 +307,5 @@ namespace fidx {
         }
     };
 
-    void indexFolder(const char* path, Options options);
+    void indexFolder(const char* path, Options options, bool append = false);
 }
