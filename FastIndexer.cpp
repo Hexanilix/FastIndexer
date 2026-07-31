@@ -18,6 +18,8 @@ using namespace fidx;
 namespace fs = std::filesystem;
 using namespace std;
 
+const char const* VERSION = "0.1.0";
+
 inline const char* HELP_MSG = R"(
 [] - Represent a user provided value
 
@@ -96,7 +98,7 @@ int main(int argc, const char* argv[]) {
 
     // TODO: maybe interactive cli
     if (argc <= 1) {
-        std::cout << HELP_MSG << '\n';
+        std::cout << "FastIndexer v" << VERSION << '\n' << HELP_MSG << '\n';
         return 0;
     }
 
