@@ -8,6 +8,7 @@
 #include <mutex>
 #include <condition_variable>
 #include <atomic>
+#include <cstring>
 
 #include "Impl.hpp"
 
@@ -116,9 +117,13 @@ int main(int argc, const char* argv[]) {
         return 0;
     }
 
-    options.work_dir = argv[0];
+    static std::string application_directory;
+    std::error_code application_ec;
+    application_directory = fs::absolute(pathFromUtf8(argv[0]), application_ec).parent_path().string();
+    if (application_ec) application_directory = fs::current_path().string();
+    options.work_dir = application_directory.c_str();
     // parse falgs
-    for (size_t i = 1; i < argc; i++) {
+    for (int i = 1; i < argc; i++) {
         const char* arg = argv[i];
         const size_t argl = strlen(arg);
         if (argl == 0 || arg[0] != '-') continue;
@@ -140,13 +145,13 @@ int main(int argc, const char* argv[]) {
                 break;
             }
         }
-        if (not_found) {
+        if (not_found && !fs::exists(pathFromUtf8(arg))) {
             std::cerr << "Unknown flag " << arg << '\n';
             return 1;
         }
     }
 
-    for (size_t i = 1; i < argc; i++) {
+    for (int i = 1; i < argc; i++) {
         const char* arg = argv[i];
         const size_t argl = strlen(arg);
         if (argl == 0) continue;
@@ -168,9 +173,9 @@ int main(int argc, const char* argv[]) {
                 return 1;
             }
             bool indexed = false;
-            for (i; i < argc; i++) {
+            for (; i < argc; i++) {
                 size_t argl = strlen(argv[i]);
-                if (argl > 0 && argv[i][0] != '-') {
+                if (argl > 0 && (argv[i][0] != '-' || fs::exists(pathFromUtf8(argv[i])))) {
                     cout << "Indexing " << argv[i] << " to " << options.getOutput() << "...\n";
                     indexFolder(argv[i], options, indexed);
                     indexed = true;

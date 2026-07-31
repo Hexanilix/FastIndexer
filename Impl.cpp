@@ -1,5 +1,3 @@
-#pragma once
-
 #include <chrono>
 #include <vector>
 #include <thread>
@@ -11,6 +9,7 @@
 #include <condition_variable>
 #include <atomic>
 #include <fstream>
+#include <cmath>
 
 #include "Impl.hpp"
 
@@ -40,25 +39,22 @@ inline static bool endsWith(const char* str, size_t str_len, const char* end, si
     return true;
 }
 
-static inline long long lastIndexOf(const char* str, long long str_len, char c) {
-    for (long long i = str_len - 1; i >= 0; i--)
-        if (str[i] == c) return i;
-    return -1;
-}
-
 static std::vector<IndxItRecord*> getIterators(const char* source, bool chunk_file = true) {
     std::vector<IndxItRecord*> its;
 
+    if (!source) throw std::runtime_error("Invalid source path");
     size_t fl = std::strlen(source);
     if (fl == 0) {
         throw std::runtime_error("Invalid source path");
     }
 
-    long long slash_last_index = lastIndexOf(source, fl, '\\');
-    if (slash_last_index == -1) lastIndexOf(source, fl, '/');
+    std::size_t slash_last_index = std::string::npos;
+    for (std::size_t index = fl; index > 0; --index) {
+        if (source[index - 1] == '/' || source[index - 1] == '\\') { slash_last_index = index - 1; break; }
+    }
 
-    const bool last_is_slash = slash_last_index != -1 && slash_last_index == fl - 1;
-    const bool all = slash_last_index == -1 ? (fl > 0 && source[0] == '*') : (slash_last_index + 1 < fl && source[slash_last_index + 1] == '*');
+    const bool last_is_slash = slash_last_index != std::string::npos && slash_last_index == fl - 1;
+    const bool all = slash_last_index == std::string::npos ? (fl > 0 && source[0] == '*') : (slash_last_index + 1 < fl && source[slash_last_index + 1] == '*');
     bool all_files = all && (source[fl - 1] == 'a');
 
     if (last_is_slash || all) {
@@ -67,20 +63,16 @@ static std::vector<IndxItRecord*> getIterators(const char* source, bool chunk_fi
         if (all && fl <= 2) dir = ".";
         else dir.assign(source, all ? fl - (all_files ? 2 : 1) : fl);
 
-        for (const fs::directory_entry& e : fs::directory_iterator(dir)) {
-            std::string path = e.path().string();
-
-            if (e.is_regular_file() && (all_files || endsWith(path.c_str(), path.size(), ".index", 6))) {
-                std::ifstream* in = new std::ifstream(e.path(), std::ios::binary);
-
-                if (!in->good() || !in->is_open() || in->fail()) {
-                    std::cout << "Failed to open " << e.path() << '\n';
-                }
-
-                IndexIterator* it = new IndexIterator(in, chunk_file);
-                IndxItRecord* r = new IndxItRecord(it, path);
-                its.push_back(r);
-            }
+        std::error_code ec;
+        for (fs::directory_iterator it(pathFromUtf8(dir), fs::directory_options::skip_permission_denied, ec), end;
+             it != end; it.increment(ec)) {
+            if (ec) { std::cerr << "Skipping entry due to error: " << ec.message() << '\n'; ec.clear(); continue; }
+            const auto& entry = *it;
+            const std::string path = pathToUtf8(entry.path());
+            if (!entry.is_regular_file(ec) || (!all_files && !endsWith(path.c_str(), path.size(), ".index", 6))) continue;
+            auto* input = new std::ifstream(entry.path(), std::ios::binary);
+            if (!*input) { std::cerr << "Failed to open " << path << '\n'; delete input; continue; }
+            its.push_back(new IndxItRecord(new IndexIterator(input, chunk_file), path));
         }
     }
     else {
@@ -229,6 +221,4 @@ static void getFSize(const fs::directory_entry dir, size_t* size) {
     catch (const std::exception&) {
         std::cerr << "Failed to open dir: " << dir << '\n';
     }
-}//
-//    return 0;
-//}
+}
