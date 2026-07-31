@@ -32,13 +32,13 @@ IO:
 
 
 Indexing and search:
-  index [path]      Index all files under [path] and write results to the output file.
-  |                   If output is 'cout' or is not specified, results are printed to stdout. 
+  index [path]  Index all files under [path] and write results to the output file.
+  |               If output is 'cout' or is not specified, results are printed to stdout. 
 
   query [value]     Search indexed files for matches in the file name
   | options:
-  |   >[value]    Treat [value] as regex
-  |   -swp        Searches whole path (includes slashes)
+  |   >[value]  Treat [value] as regex
+  |   -sp       Searches whole path (includes slashes)
 
 Operations
 | [src] (honors -swp):
@@ -93,23 +93,6 @@ inline Hook FLAGS[] = {
 inline size_t FLAG_LEN = sizeof(FLAGS) / sizeof(Hook);
 
 int main(int argc, const char* argv[]) {
-
-    //fidx::IndexIterator it("C:\\.index");
-    //for (size_t i = 0; i < 20; i++)
-    //{
-    //    it.next();
-    //    it.printF();
-    //}
-    //while (it.next());
-
-    //std::ifstream in("C:\\.index", std::ios::binary);
-    //char c[128];
-    //in.seekg(41943031);
-    //in.read(c, 128);
-    //c[127] = '\0';
-    //std::cout << c << '\n';
-
-    //return 0;
 
     // TODO: maybe interactive cli
     if (argc <= 1) {
@@ -199,11 +182,11 @@ int main(int argc, const char* argv[]) {
             }
             cout << "Searching " << options.getInput() << "...\n";
 
-            if (pattern[0] == '>') searchIndexRegex(&pattern[1], options);
-            else searchIndex(pattern, options);
+            searchIndex(pattern, options);
         }
         else if (!strcmp(argv[i], "count")) countFiles(options);
         else if (!strcmp(argv[i], "info")) probeHeader(options);
+        else if (!strcmp(argv[i], "duplicates")) findDuplicates(options);
         else {
             cout << "Unknown command " << argv[i] << '\n';
             return 1;

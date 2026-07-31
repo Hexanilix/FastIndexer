@@ -67,13 +67,6 @@ char* getBytes(const wchar_t* file, char* buffer, long long buffer_size, long lo
 }
 #endif
 
-long long find(const char* haystack, std::size_t hay_size, const char* needle, std::size_t needle_size) {
-    if (!haystack || !needle || needle_size == 0 || needle_size > hay_size) return -1;
-    for (std::size_t i = 0; i + needle_size <= hay_size; ++i)
-        if (std::memcmp(haystack + i, needle, needle_size) == 0) return static_cast<long long>(i);
-    return -1;
-}
-
 std::size_t setFolder(char* dest, char* buffer, long long length, long long& cursor) {
     if (!dest || !buffer || cursor < 0 || cursor >= length) return 0;
     const long long start = cursor++;
@@ -85,53 +78,60 @@ std::size_t setFolder(char* dest, char* buffer, long long length, long long& cur
     return result;
 }
 
-IndexIterator::IndexIterator(std::size_t length, char* data, bool copy)
-    : total_size(length), size(length), read_in_chunks(false) {
-    (void)copy; // the legacy view constructor now always takes an owned snapshot
-    if (length && data) data_.assign(data, data + length);
-    buffer = data_.data();
-    if (length) { flags = static_cast<unsigned char>(buffer[0]); i = 1; }
-}
-
 IndexIterator::~IndexIterator() {
     delete file_stream;
+    delete[] buffer;
     file_stream = nullptr;
 }
 
-void IndexIterator::open(std::ifstream* stream, bool chunks, std::size_t requested_chunk) {
-    if (!stream || !stream->is_open()) { delete stream; throw std::runtime_error("Invalid stream provided"); }
-    file_stream = stream;
-    read_in_chunks = chunks;
-    chunk_size = requested_chunk ? requested_chunk : DEFAULT_CHUNK_SIZE;
-    file_stream->seekg(0, std::ios::end);
-    const auto end = file_stream->tellg();
-    if (end < 0) { delete file_stream; file_stream = nullptr; throw std::runtime_error("Could not determine index size"); }
-    total_size = static_cast<std::size_t>(end);
-    data_.resize(total_size);
-    file_stream->seekg(0, std::ios::beg);
-    if (total_size) file_stream->read(data_.data(), static_cast<std::streamsize>(total_size));
-    if (!*file_stream && total_size) { delete file_stream; file_stream = nullptr; throw std::runtime_error("Could not read index"); }
-    delete file_stream;
-    file_stream = nullptr;
-    buffer = data_.data();
-    size = total_size;
-    i = total_size ? 1 : 0;
-    if (total_size) flags = static_cast<unsigned char>(buffer[0]);
+void IndexIterator::open(std::ifstream* stream, bool read_in_chunks, size_t chunk_size) {
+    if (!(stream && (*stream).good())) {
+        throw std::exception("Invalid stream provided");
+    }
+
+    this->read_in_chunks = read_in_chunks;
+    this->file_stream = stream;
+    this->chunk_size = chunk_size;
+
+    (*file_stream).seekg(0, std::ios::end);
+    total_size = (*file_stream).tellg();
+
+    if (!total_size) return;
+
+    this->buffer = new char[read_in_chunks ? chunk_size : total_size];
+
+    if (read_in_chunks) readChunk(0);
+    else {
+        (*file_stream).seekg(offset, 0);
+        (*file_stream).read(this->buffer, total_size);
+        (*file_stream).close();
+        size = total_size;
+        delete file_stream;
+        file_stream = nullptr;
+    }
+
+    flags = buffer[0];
+
+    i++;
 }
 
-bool IndexIterator::readChunk(std::size_t cursor, std::size_t len) {
+bool IndexIterator::readChunk(size_t cursor, size_t len) {
+    if (!read_in_chunks) return false;
     if (cursor >= total_size) return false;
+
+    size_t read_len = len == 0 ? chunk_size : len;
+    if (cursor + read_len > total_size) read_len = total_size - cursor;
+    (*file_stream).seekg(cursor, std::ios::beg);
+    (*file_stream).read(this->buffer, read_len);
+
+    size = read_len;
+    i = 0;
     offset = cursor;
-    i = cursor;
-    size = len ? std::min(len, total_size) : total_size;
+
     return true;
 }
-
-void IndexIterator::exposeStrings() {
-    folder = folder_.empty() ? nullptr : folder_.data();
-    file_name = file_name_.empty() ? nullptr : file_name_.data();
-    full_path = full_path_.empty() ? nullptr : full_path_.data();
-    foldl = folder_.size(); filel = file_name_.size(); pathl = full_path_.size();
+bool IndexIterator::ensureChunk(size_t len) {
+    return i + len < size || readChunk(offset + i);
 }
 
 void IndexIterator::printF() const {
@@ -140,59 +140,96 @@ void IndexIterator::printF() const {
     std::cout.put('\n');
 }
 
+
+std::size_t IndexIterator::scanField(char* dest) {
+    std::size_t len = 0;
+    for (;;) {
+        if (!ensureChunk()) return static_cast<std::size_t>(-1);
+
+        const char* nl = static_cast<const char*>(
+            std::memchr(buffer + i, '\n', size - i));
+
+        if (nl) {
+            const std::size_t chunk_len = static_cast<std::size_t>(nl - (buffer + i));
+            std::memcpy(dest + len, buffer + i, chunk_len);
+            len += chunk_len;
+            i += chunk_len + 1;   // skip past the '\n'
+            return len;
+        }
+
+        // No '\n' in the rest of this chunk — copy what's here and refill.
+        const std::size_t chunk_len = size - i;
+        std::memcpy(dest + len, buffer + i, chunk_len);
+        len += chunk_len;
+        i = size;   // exhausted; next ensureChunk() call triggers a refill
+    }
+}
+
 bool IndexIterator::next(bool return_on_new_folder) {
     in_new_folder = false;
     if (!total_size) return false;
-    while (i < total_size && data_[i] == '|') {
+
+    while (ensureChunk() && buffer[i] == '|') {
         ++i;
-        const auto start = i;
-        while (i < total_size && data_[i] != '\n') ++i;
-        if (i >= total_size) return false;
-        folder_.assign(data_.data() + start, i - start);
-        full_path_ = folder_;
-        full_path_ += fs::path::preferred_separator;
-        ++i;
+        foldl = scanField(folder);
+        if (foldl == static_cast<std::size_t>(-1)) return false;
+        folder[foldl] = '\0';
+
+        std::memcpy(full_path, folder, foldl);
+        full_path[foldl] = '\\';
+
         in_new_folder = true;
-        exposeStrings();
         if (return_on_new_folder) return true;
     }
-    if (i >= total_size) return false;
+    if (eof()) return false;
+
     if (hasFlag(FILESIZE)) {
         if (hasFlag(SIZE_OPTIMISATION)) {
-            if (i >= total_size) return false;
-            const auto width = static_cast<unsigned char>(data_[i++]);
-            if (width > sizeof(file_size) || i + width > total_size) return false;
+            if (!ensureChunk()) return false;
+            const auto width = static_cast<unsigned char>(buffer[i++]);
+            if (width > sizeof(file_size)) return false;
             file_size = 0;
-            for (std::size_t j = 0; j < width; ++j) file_size |= static_cast<std::size_t>(static_cast<unsigned char>(data_[i++])) << (8 * j);
-        } else {
-            if (i + sizeof(std::uint64_t) > total_size) return false;
+            for (std::size_t j = 0; j < width; ++j) {
+                if (!ensureChunk()) return false;
+                file_size |= static_cast<std::size_t>(static_cast<unsigned char>(buffer[i++])) << (8 * j);
+            }
+        }
+        else {
             file_size = 0;
-            for (int j = 0; j < 8; ++j) file_size = (file_size << 8) | static_cast<unsigned char>(data_[i++]);
+            for (int j = 0; j < 8; ++j) {
+                if (!ensureChunk()) return false;
+                file_size = (file_size << 8) | static_cast<unsigned char>(buffer[i++]);
+            }
         }
     }
-    const auto start = i;
-    while (i < total_size && data_[i] != '\n') ++i;
-    if (i >= total_size) return false;
-    file_name_.assign(data_.data() + start, i - start);
-    ++i;
-    full_path_ = folder_;
-    if (!full_path_.empty()) full_path_ += fs::path::preferred_separator;
-    full_path_ += file_name_;
-    exposeStrings();
+
+    filel = scanField(file_name);
+    if (filel == static_cast<std::size_t>(-1)) return false;
+    file_name[filel] = '\0';
+
+    std::memcpy(&full_path[foldl + 1], file_name, filel);
+    full_path[pathl = foldl + filel + 1] = '\0';
+
     return true;
 }
 
 bool IndexIterator::skipToFolder(const char* fold) {
     if (!fold) return false;
-    while (next(true)) if (folder_ == fold) return true;
+    while (next(true)) {
+        if (std::strcmp(folder, fold) == 0) return true;
+    }
     return false;
 }
 
 char* IndexIterator::fileNameCopy() const {
-    char* result = new char[file_name_.size() + 1];
-    std::memcpy(result, file_name_.c_str(), file_name_.size() + 1);
+    char* result = new char[filel + 1];   // was `filel` in the original — off-by-one
+    std::memcpy(result, file_name, filel + 1);
     return result;
 }
+
+std::size_t IndexIterator::currentPos() { return i; }
+
+void IndexIterator::setPos(std::size_t index) { i = index; }
 
 static void writeSize(std::ostream& out, std::uintmax_t value, std::uint8_t flags) {
     if (!(flags & FILESIZE)) return;

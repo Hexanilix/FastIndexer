@@ -9,3 +9,5 @@ void searchIndexRegex(const char* regex, fidx::Options options);
 void countFiles(fidx::Options options);
 
 void probeHeader(fidx::Options options);
+
+void findDuplicates(fidx::Options options);

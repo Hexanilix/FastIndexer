@@ -83,55 +83,91 @@ static std::vector<IndxItRecord*> getIterators(const char* source, bool chunk_fi
 }
 
 // SEARCH
-void searchIndex(const char* pattern, Options options) {
+long long find(const char* haystack, std::size_t hay_size, const char* needle, std::size_t needle_size) {
+    if (!haystack || !needle || needle_size == 0 || needle_size > hay_size) return -1;
 
-    size_t matches = 0;
-    std::vector<IndxItRecord*> its = getIterators(options.getInput());
-    const size_t ssize = strlen(pattern);
-    for (IndxItRecord* r : its) {
-        IndexIterator* it = r->it;
-        if (options.search_whole_path) while (it->next()) {
-            if (find(it->full_path, it->pathl, pattern, ssize) != -1) {
-                matches++;
-                it->printF();
-            }
-        }
-        else while (it->next()) {
-            if (find(it->file_name, it->filel, pattern, ssize) != -1) {
-                matches++;
-                it->printF();
-            }
-        }
+    const char first = needle[0];
+    const char* pos = haystack;
+    std::size_t remaining = hay_size;
+
+    while (remaining >= needle_size) {
+        const char* candidate = static_cast<const char*>(
+            std::memchr(pos, first, remaining - needle_size + 1));
+        if (!candidate) return -1;
+
+        if (std::memcmp(candidate, needle, needle_size) == 0)
+            return static_cast<long long>(candidate - haystack);
+
+        remaining -= (candidate - pos) + 1;
+        pos = candidate + 1;
     }
-
-    for (IndxItRecord* r : its) {
-        delete r->it;
-        delete r;
-    }
-
-    std::cout << "Found " << matches << " matches in " << its.size() << (its.size() == 1 ? " file" : " files") << '\n';
+    return -1;
 }
 
-void searchIndexRegex(const char* regex, Options options) {
-
-    std::regex regex_obj = std::regex(regex);
-
+template <bool WholePath, bool Regex>
+static size_t searchAll(
+    const std::vector<IndxItRecord*>& its,
+    const char* pattern, size_t ssize,
+    const std::regex& regex_obj
+) {
     size_t matches = 0;
-    std::vector<IndxItRecord*> its = getIterators(options.getInput());
+
     for (IndxItRecord* r : its) {
         IndexIterator* it = r->it;
-        if (options.search_whole_path) while (it->next()) {
-            if (std::regex_search(it->full_path, regex_obj)) {
+        while (it->next()) {
+            bool found;
+            if constexpr (Regex) {
+                if constexpr (WholePath)
+                    found = std::regex_search(it->full_path, regex_obj);
+                else
+                    found = std::regex_search(it->file_name, it->file_name + it->filel, regex_obj);
+            }
+            else {
+                found = WholePath
+                    ? (find(it->full_path, it->pathl, pattern, ssize) != -1)
+                    : (find(it->file_name, it->filel, pattern, ssize) != -1);
+            }
+
+            if (found) {
                 matches++;
                 it->printF();
             }
         }
-        else while (it->next()) {
-            if (std::regex_search(it->file_name, regex_obj)) {
-                matches++;
-                it->printF();
-            }
-        }
+    }
+
+    return matches;
+}
+
+void searchIndex(const char* provided_pattern, Options options) {
+    // Determine if regex mode is enabled (pattern starts with '>')
+    const char* pattern = provided_pattern;
+    bool is_regex = false;
+
+    if (provided_pattern[0] == '>') {
+        pattern = &provided_pattern[1];
+        is_regex = true;
+    }
+
+    std::vector<IndxItRecord*> its = getIterators(options.getInput());
+    const size_t ssize = strlen(pattern);
+
+    // Create regex object only if needed
+    std::regex regex_obj;
+    if (is_regex) {
+        regex_obj = std::regex(pattern);
+    }
+
+    // Dispatch once - compiler generates 4 fully specialized, branch-free loops
+    size_t matches;
+    if (options.search_whole_path) {
+        matches = is_regex
+            ? searchAll<true, true>(its, pattern, ssize, regex_obj)
+            : searchAll<true, false>(its, pattern, ssize, regex_obj);
+    }
+    else {
+        matches = is_regex
+            ? searchAll<false, true>(its, pattern, ssize, regex_obj)
+            : searchAll<false, false>(its, pattern, ssize, regex_obj);
     }
 
     for (IndxItRecord* r : its) {
@@ -139,7 +175,8 @@ void searchIndexRegex(const char* regex, Options options) {
         delete r;
     }
 
-    std::cout << "Found " << matches << " matches in " << its.size() << (its.size() == 1 ? " file" : " files") << '\n';
+    std::cout << "Found " << matches << " match" << (matches == 1 ? "" : "es") << " accross " << its.size()
+        << (its.size() == 1 ? " file" : " files") << '\n';
 }
 
 void countFiles(fidx::Options options) {
@@ -186,6 +223,35 @@ void probeHeader(fidx::Options options) {
     for (IndxItRecord* r : its) {
         delete r->it;
         delete r;
+    }
+
+}
+
+void findDuplicatesInOf(std::vector<IndxItRecord*> its, const char* file) {
+
+    for (IndxItRecord* r : its) {
+        IndexIterator* it = r->it;
+        it->setPos(0);
+        while (it->next()) {
+            //if () {
+
+            //}
+        }
+    }
+
+}
+
+void findDuplicates(fidx::Options options) {
+
+    std::vector<IndxItRecord*> its = getIterators(options.getInput());
+    for (IndxItRecord* r : its) {
+        IndexIterator* it = r->it;
+        while (it->next()) {
+            size_t pos = it->currentPos();
+            char* file_name = it->fileNameCopy();
+            findDuplicatesInOf(its, file_name);
+            it->setPos(pos);
+        }
     }
 
 }
