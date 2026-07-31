@@ -86,7 +86,7 @@ IndexIterator::~IndexIterator() {
 
 void IndexIterator::open(std::ifstream* stream, bool read_in_chunks, size_t chunk_size) {
     if (!(stream && (*stream).good())) {
-        throw std::exception("Invalid stream provided");
+        throw std::runtime_error("Invalid stream provided");
     }
 
     this->read_in_chunks = read_in_chunks;
@@ -102,7 +102,7 @@ void IndexIterator::open(std::ifstream* stream, bool read_in_chunks, size_t chun
 
     if (read_in_chunks) readChunk(0);
     else {
-        (*file_stream).seekg(offset, 0);
+        (*file_stream).seekg(offset, std::ios::beg);
         (*file_stream).read(this->buffer, total_size);
         (*file_stream).close();
         size = total_size;
