@@ -154,8 +154,6 @@ void searchIndex(const char* provided_pattern, Options options) {
         is_regex = true;
     }
 
-    std::cout << "'" << pattern << "' len=" << ssize << '\n';
-
     std::vector<IndxItRecord*> its = getIterators(options.getInput());
 
     // Create regex object only if needed

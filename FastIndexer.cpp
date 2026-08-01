@@ -18,7 +18,7 @@ using namespace fidx;
 namespace fs = std::filesystem;
 using namespace std;
 
-const char* VERSION = "0.1.0";
+const char* VERSION = "0.2.1";
 
 inline const char* HELP_MSG = R"(
 [] - Represent a user provided value
@@ -99,19 +99,6 @@ inline Hook FLAGS[] = {
 inline size_t FLAG_LEN = sizeof(FLAGS) / sizeof(Hook);
 
 int main(int argc, const char* argv[]) {
-
-    Options o{};
-    o.file = "/home/hex/Projects/FastIndexer/.index";
-
-    // IndexIterator it(o.file);
-
-    // while (it.next()) {
-    //  if (fidx::find(it.file().name, "FastIndexer", 11) != -1) it.file().printF();
-    // }
-
-    searchIndex("FastIndexer", o);
-
-    return 0;
 
     // TODO: maybe interactive cli
     if (argc <= 1) {
