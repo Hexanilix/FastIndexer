@@ -116,10 +116,10 @@ public:
         return arr;
     }
 
-    inline const char const* src() const { return this->_src; }
+    inline const char* src() const { return this->_src; }
     inline std::size_t size() const { return this->_size; }
     inline std::size_t strlen() const { return this->_str_size; }
-    inline const char const* last() const { return static_cast<const char const*>(this->_src + _size); }
+    inline const char* last() const { return static_cast<const char*>(this->_src + _size); }
 
 };
 
@@ -131,7 +131,9 @@ struct IndexFile {
     std::size_t size = 0;
 
     ~IndexFile() {
-        delete folder, name, path;
+        delete folder;
+        delete name;
+        delete path;
     }
 
 public:
@@ -192,8 +194,8 @@ public:
     std::size_t currentPos();
     void setPos(std::size_t i);
 
-    inline unsigned char getFlags() const { return this->flags; }
-    inline unsigned char getIndexFileSize() const { return this->total_size; }
+    unsigned char getFlags() const { return this->flags; }
+    std::size_t getIndexFileSize() const { return this->total_size; }
 
     inline IndexFile& file() const { return *this->_file; }
 

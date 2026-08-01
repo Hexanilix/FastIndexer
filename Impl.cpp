@@ -124,8 +124,8 @@ static size_t searchAll(
             }
             else {
                 found = WholePath
-                    ? (fidx::find(it->file().path, pattern, ssize) != -1, case_sensitive)
-                    : (fidx::find(it->file().name, pattern, ssize) != -1, case_sensitive);
+                    ? (fidx::find(it->file().path, pattern, ssize) != -1)
+                    : (fidx::find(it->file().name, pattern, ssize) != -1);
             }
 
             if (found) {
@@ -150,8 +150,11 @@ void searchIndex(const char* provided_pattern, Options options) {
 
     if (provided_pattern[0] == '>') {
         pattern = &provided_pattern[1];
+        ssize--;
         is_regex = true;
     }
+
+    std::cout << "'" << pattern << "' len=" << ssize << '\n';
 
     std::vector<IndxItRecord*> its = getIterators(options.getInput());
 
@@ -220,35 +223,34 @@ void countFolders(fidx::Options options) {
     std::cout << "Counted " << folder_count << " folders in " << its.size() << (its.size() == 1 ? " file" : " files") << '\n';
 }
 
+void displayInformation(IndexIterator* it) {
+    std::cout << "Flags: " << static_cast<int>(it->getFlags()) << " |";
+    if (it->hasFlag(IndexFlag::FILESIZE))           std::cout << " FILESIZE";
+    if (it->hasFlag(IndexFlag::FILE_CD))            std::cout << " DATE_OC";
+    if (it->hasFlag(IndexFlag::PATH_OPTIMISATION))  std::cout << " PATH_OPTIMISATION";
+    if (it->hasFlag(IndexFlag::SIZE_OPTIMISATION))  std::cout << " SIZE_OPTIMISATION";
+
+    std::size_t size = it->getIndexFileSize();
+
+    std::cout << "\nSize ";
+    if (size > 1000) {
+        if (size > 1000000000) std::cout << (std::ceil(((((double)size) / 1000000000) * 100)) / 100) << " GB ";
+        else if (size > 1000000) std::cout << (std::ceil(((((double)size) / 1000000) * 100)) / 100) << " MB";
+        else std::cout << (std::ceil(((((double)it->getIndexFileSize()) / 1000) * 100)) / 100) << " KB";
+        std::cout << " (" << size << " bytes)";
+    } else std::cout << size << " Bytes";
+    std::cout << "\n\n";
+}
+
 void probeHeader(fidx::Options options) {
 
     std::vector<IndxItRecord*> its = getIterators(options.getInput());
     for (IndxItRecord* r : its) {
-        IndexIterator* it = r->it;
-
-        std::cout << r->path << ":\n"
-            << "Flags: " << static_cast<int>(it->getFlags()) << " |";
-        if (it->hasFlag(IndexFlag::FILESIZE))           std::cout << " FILESIZE";
-        if (it->hasFlag(IndexFlag::FILE_CD))            std::cout << " DATE_OC";
-        if (it->hasFlag(IndexFlag::PATH_OPTIMISATION))  std::cout << " PATH_OPTIMISATION";
-        if (it->hasFlag(IndexFlag::SIZE_OPTIMISATION))  std::cout << " SIZE_OPTIMISATION";
-
-        std::size_t size = it->getIndexFileSize();
-
-        std::cout << "\nSize ";
-        if (size > 1000) {
-            if (size > 1000000000) std::cout << (std::ceil(((((double)size) / 1000000000) * 100)) / 100) << " GB ";
-            else if (size > 1000000) std::cout << (std::ceil(((((double)size) / 1000000) * 100)) / 100) << " MB";
-            else std::cout << (std::ceil(((((double)it->getIndexFileSize()) / 1000) * 100)) / 100) << " KB";
-            std::cout << " (" << size << " bytes)";
-        } else std::cout << size << " Bytes";
-        std::cout << "\n\n";
+        std::cout << r->path << ":\n";
+        displayInformation(r->it);
     }
 
-    for (IndxItRecord* r : its) {
-        delete r->it;
-        delete r;
-    }
+    dispose(its);
 
 }
 

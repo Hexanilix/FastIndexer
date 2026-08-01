@@ -9,12 +9,8 @@ namespace fidx {
 inline const unsigned char DIR_BYTE = '|';
 
 std::string pathToUtf8(const fs::path& path) {
-#ifdef _WIN32
     const auto value = path.u8string();
     return {value.begin(), value.end()};
-#else
-    return path->string();
-#endif
 }
 
 char* wstr2c(const std::wstring& value, char* buffer) {
@@ -142,7 +138,7 @@ bool IndexIterator::scanField(CharArray* arr) {
             return true;
         }
 
-        // No '\n' in the rest of this chunk — copy what's here and refill.
+        // No '\n' in the rest of this chunk ï¿½ copy what's here and refill.
         const std::size_t chunk_len = size - i;
         arr->set(buffer + i, chunk_len);
         len += chunk_len;
@@ -282,7 +278,7 @@ long long find(const char* haystack, std::size_t hay_size, const char* needle, s
     return -1;
 }
 long long find(CharArray* haystack, const char* needle, std::size_t needle_size) {
-    return find(haystack->src(), haystack->size(), needle, needle_size);
+    return find(haystack->src(), haystack->strlen(), needle, needle_size);
 }
 
 }
