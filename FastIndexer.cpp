@@ -37,10 +37,11 @@ Indexing and search:
   index [path]  Index all files under [path] and write results to the output file.
   |               If output is 'cout' or is not specified, results are printed to stdout. 
 
-  query [value]     Search indexed files for matches in the file name
+  find [value]     Search indexed files for matches in the file name
   | options:
   |   >[value]  Treat [value] as regex
   |   -sp       Searches whole path (includes slashes)
+  |   -dir      Search in this folder
 
 Operations
 | [src] (honors -swp):
@@ -85,7 +86,10 @@ inline Hook FLAGS[] = {
     { &options.file, "--file", HookType::String }, { &options.file, "-f", HookType::String },
     { &options.input, "--input", HookType::String }, { &options.input, "-i", HookType::String },
     { &options.output, "--output", HookType::String }, { &options.output, "-o", HookType::String },
+    { &options.index_directory, "--directory", HookType::String }, { &options.index_directory, "-dir", HookType::String },
+
     { &options.search_whole_path, "--search-path" }, { &options.search_whole_path, "-sp" },
+    { &options.case_sensitive, "--case-sensitive" }, { &options.case_sensitive, "-cs" },
 
     { &options.flag_filesize, "--no-filesize", HookType::RBoolean }, { &options.flag_filesize, "-nfsize", HookType::RBoolean },
     { &options.flag_file_cd, "--no-file-creation-date", HookType::RBoolean }, { &options.flag_file_cd, "-nfcd", HookType::RBoolean },
@@ -107,6 +111,7 @@ int main(int argc, const char* argv[]) {
     application_directory = fs::absolute(pathFromUtf8(argv[0]), application_ec).parent_path().string();
     if (application_ec) application_directory = fs::current_path().string();
     options.work_dir = application_directory.c_str();
+
     // parse falgs
     for (int i = 1; i < argc; i++) {
         const char* arg = argv[i];
@@ -154,9 +159,14 @@ int main(int argc, const char* argv[]) {
         const size_t start = time();
         if (!strcmp(argv[i], "index")) {
             if (++i >= argc) {
-                cout << "No path to index provided";
+                std::cerr << "No path to index provided";
                 return 1;
             }
+            if (options.getOutput() == nullptr) {
+                std::cerr << "No output file provided";
+                return 1;
+            }
+
             bool indexed = false;
             for (; i < argc; i++) {
                 size_t argl = strlen(argv[i]);
@@ -186,7 +196,8 @@ int main(int argc, const char* argv[]) {
 
             searchIndex(pattern, options);
         }
-        else if (!strcmp(argv[i], "count")) countFiles(options);
+        else if (!strcmp(argv[i], "count") || !strcmp(argv[i], "file-count")) countFiles(options);
+        else if (!strcmp(argv[i], "folder-count")) countFolders(options);
         else if (!strcmp(argv[i], "info")) probeHeader(options);
         else if (!strcmp(argv[i], "duplicates")) findDuplicates(options);
         else {
