@@ -16,11 +16,11 @@ std::string pathToUtf8(const fs::path& path) {
 char* wstr2c(const std::wstring& value, char* buffer) {
     if (!buffer) return nullptr;
     std::string converted;
-    for (std::size_t i = 0; i < value.size(); ++i) {
-        std::uint32_t codepoint = static_cast<std::uint32_t>(value[i]);
+    for (wchar_t c : value) {
+        auto codepoint = static_cast<u32>(static_cast<u8>(c));
 #ifdef _WIN32
-        if (codepoint >= 0xd800 && codepoint <= 0xdbff && i + 1 < value.size()) {
-            const auto low = static_cast<std::uint32_t>(value[++i]);
+        if (codepoint >= 0xd800 && codepoint <= 0xdbff && c + 1 < value.size()) {
+            const auto low = static_cast<std::uint32_t>(value[++c]);
             if (low >= 0xdc00 && low <= 0xdfff)
                 codepoint = 0x10000 + ((codepoint - 0xd800) << 10) + (low - 0xdc00);
         }
@@ -65,14 +65,15 @@ char* getBytes(const wchar_t* file, char* buffer, long long buffer_size, long lo
 }
 #endif
 
-void IndexFile::printF() const {
-    if (path->src()) std::cout.write(path->src(), path->strlen());
-    if (size != static_cast<size_t>(-1)) std::cout << '\t' << size << " bytes";
-    std::cout.put('\n');
+void IndexFile::printF(const Options* options, std::ostream& out) const {
+    if (path->src())
+        out.write(path->src(), static_cast<std::streamsize>(path->strlen()));
+    if (options->flag_size_op && size != static_cast<u64>(-1))
+        out << '\t' << size << " bytes";
+    out.put('\n');
 }
 
-
-void IndexIterator::open(std::ifstream* stream, bool read_in_chunks, size_t chunk_size) {
+void IndexIterator::open(std::ifstream* stream, bool read_in_chunks, u64 chunk_size) {
     if (!(stream && (*stream).good())) {
         throw std::runtime_error("Invalid stream provided");
     }
@@ -103,11 +104,11 @@ void IndexIterator::open(std::ifstream* stream, bool read_in_chunks, size_t chun
     i++;
 }
 
-bool IndexIterator::readChunk(size_t cursor, size_t len) {
+bool IndexIterator::readChunk(const u64 cursor, const u64 len) {
     if (!read_in_chunks) return false;
     if (cursor >= total_size) return false;
 
-    size_t read_len = len == 0 ? chunk_size : len;
+    u64 read_len = len == 0 ? chunk_size : len;
     if (cursor + read_len > total_size) read_len = total_size - cursor;
     (*file_stream).seekg(cursor, std::ios::beg);
     (*file_stream).read(this->buffer, read_len);
@@ -118,20 +119,20 @@ bool IndexIterator::readChunk(size_t cursor, size_t len) {
 
     return true;
 }
-bool IndexIterator::ensureChunk(size_t len) {
+bool IndexIterator::ensureChunk(u64 len) {
     return i + len < size || readChunk(offset + i);
 }
 bool IndexIterator::scanField(CharArray* arr) {
 
-    std::size_t len = 0;
+    u64 len = 0;
     for (;;) {
         if (!ensureChunk()) return false;
 
-        const char* nl = static_cast<const char*>(
+        auto nl = static_cast<const char*>(
             std::memchr(buffer + i, '\n', size - i));
 
         if (nl) {
-            const std::size_t chunk_len = static_cast<std::size_t>(nl - (buffer + i));
+            const auto chunk_len = static_cast<u64>(nl - (buffer + i));
             arr->set(buffer + i, chunk_len);
             len += chunk_len;
             i += chunk_len + 1;   // skip past the '\n'
@@ -139,7 +140,7 @@ bool IndexIterator::scanField(CharArray* arr) {
         }
 
         // No '\n' in the rest of this chunk � copy what's here and refill.
-        const std::size_t chunk_len = size - i;
+        const u64 chunk_len = size - i;
         arr->set(buffer + i, chunk_len);
         len += chunk_len;
         i = size;   // exhausted; next ensureChunk() call triggers a refill
@@ -161,9 +162,9 @@ bool IndexIterator::next(bool return_on_new_folder) {
             const auto width = static_cast<unsigned char>(buffer[i++]);
             if (width > 8) return false;
             _file->size = 0;
-            for (std::size_t j = 0; j < width; ++j) {
+            for (u64 j = 0; j < width; ++j) {
                 if (!ensureChunk()) return false;
-                _file->size |= static_cast<std::size_t>(static_cast<unsigned char>(buffer[i++])) << (8 * j);
+                _file->size |= static_cast<u64>(static_cast<unsigned char>(buffer[i++])) << (8 * j);
             }
         }
         else {
@@ -201,9 +202,9 @@ bool IndexIterator::skipToFolder(const char* fold) {
     return false;
 }
 
-std::size_t IndexIterator::currentPos() { return i; }
+u64 IndexIterator::currentPos() const { return i; }
 
-void IndexIterator::setPos(std::size_t index) { i = index; }
+void IndexIterator::setPos(u64 index) { i = index; }
 
 static void writeSize(std::ostream& out, std::uintmax_t value, std::uint8_t flags) {
     if (!(flags & FILESIZE)) return;
@@ -256,12 +257,12 @@ void indexFolder(const char* path, Options options, bool append) {
 #include <cctype>
 #include <cstddef>
 
-long long find(const char* haystack, std::size_t hay_size, const char* needle, std::size_t needle_size) {
+long long find(const char* haystack, u64 hay_size, const char* needle, u64 needle_size) {
     if (!haystack || !needle || needle_size == 0 || needle_size > hay_size) return -1;
 
     const char first = needle[0];
     const char* pos = haystack;
-    std::size_t remaining = hay_size;
+    u64 remaining = hay_size;
 
     while (remaining >= needle_size) {
         const char* candidate = static_cast<const char*>(
@@ -270,14 +271,14 @@ long long find(const char* haystack, std::size_t hay_size, const char* needle, s
         if (!candidate) return -1;
 
         if (std::memcmp(candidate, needle, needle_size) == 0)
-            return static_cast<long long>(candidate - haystack);
+            return candidate - haystack;
 
         remaining -= (candidate - pos) + 1;
         pos = candidate + 1;
     }
     return -1;
 }
-long long find(CharArray* haystack, const char* needle, std::size_t needle_size) {
+long long find(CharArray* haystack, const char* needle, u64 needle_size) {
     return find(haystack->src(), haystack->strlen(), needle, needle_size);
 }
 

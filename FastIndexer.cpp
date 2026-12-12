@@ -1,13 +1,7 @@
 #include <chrono>
-#include <vector>
 #include <thread>
-#include <unordered_map>
-#include <unordered_set>
 #include <regex>
-#include <queue>
 #include <mutex>
-#include <condition_variable>
-#include <atomic>
 #include <cstring>
 
 #include "Impl.hpp"
@@ -18,13 +12,13 @@ using namespace fidx;
 namespace fs = std::filesystem;
 using namespace std;
 
-const char* VERSION = "0.1.0";
+static auto VERSION = "0.1.4";
 
-inline const char* HELP_MSG = R"(
+static inline auto HELP_MSG = R"(
 [] - Represent a user provided value
 
 IO:
-  -o [path]   Output index file. If -i and -f are not specified stdout is used 
+  -o [path]   Output index file. If -i and -f are not specified stdout is used
   -i [path]   Input/Source index file(s)
   -f [path]   Global working index file. Used as default for -i and -o
     Wildcards (-i and -f only):
@@ -67,52 +61,52 @@ Misc:
 )";
 
 
-inline fidx::Options options;
-enum class HookType {
-    String,
-    Boolean,
-    RBoolean
+static inline Options options;
+
+namespace {
+    enum class HookType {
+        String,
+        INT32,
+        UINT32,
+        INT64,
+        UINT64,
+        Double,
+        Boolean,
+        RBoolean
+    };
+
+    struct Hook {
+        void* ptr{};
+        const char* name{};
+        const char* alias = nullptr;
+        HookType type = HookType::Boolean;
+    };
+}
+
+static inline Hook HOOKS[] = {
+    { &options.print_options, "--print-options" },
+
+    { &options.yes, "--yes", "-y" },
+
+    { &options.limit, "--limit", nullptr, HookType::INT64 },
+
+    { &options.file, "--file", "-f", HookType::String },
+    { &options.input, "--input", "-i", HookType::String },
+    { &options.output, "--output", "-o", HookType::String },
+    { &options.index_directory, "--directory", "-dir", HookType::String },
+
+    { &options.search_whole_path, "--search-path", "-sp" },
+    { &options.case_sensitive, "--case-sensitive", "-cs" },
+
+    { &options.flag_filesize, "--no-filesize", "-nfsize", HookType::RBoolean },
+    { &options.flag_file_cd, "--no-file-creation-date", "-nfcd", HookType::RBoolean },
+    { &options.flag_path_op, "--no-path-optimisation", "-npop", HookType::RBoolean },
+    { &options.flag_size_op, "--no-size-optimisation", "-nsop", HookType::RBoolean }
 };
 
-struct Hook {
-    void* ptr;
-    const char* name;
-    HookType type = HookType::Boolean;
-};
+static inline u64 FLAG_LEN = sizeof(HOOKS) / sizeof(Hook);
 
-inline Hook FLAGS[] = {
-    { &options.yes, "--yes" }, { &options.yes, "-y" },
-
-    { &options.file, "--file", HookType::String }, { &options.file, "-f", HookType::String },
-    { &options.input, "--input", HookType::String }, { &options.input, "-i", HookType::String },
-    { &options.output, "--output", HookType::String }, { &options.output, "-o", HookType::String },
-    { &options.index_directory, "--directory", HookType::String }, { &options.index_directory, "-dir", HookType::String },
-
-    { &options.search_whole_path, "--search-path" }, { &options.search_whole_path, "-sp" },
-    { &options.case_sensitive, "--case-sensitive" }, { &options.case_sensitive, "-cs" },
-
-    { &options.flag_filesize, "--no-filesize", HookType::RBoolean }, { &options.flag_filesize, "-nfsize", HookType::RBoolean },
-    { &options.flag_file_cd, "--no-file-creation-date", HookType::RBoolean }, { &options.flag_file_cd, "-nfcd", HookType::RBoolean },
-    { &options.flag_path_op, "--no-path-optimisation", HookType::RBoolean }, { &options.flag_path_op, "-npop", HookType::RBoolean },
-    { &options.flag_size_op, "--no-size-optimisation", HookType::RBoolean }, { &options.flag_size_op, "-nsop", HookType::RBoolean }
-};
-inline size_t FLAG_LEN = sizeof(FLAGS) / sizeof(Hook);
-
-int main(int argc, const char* argv[]) {
-
-    Options o{};
-    o.file = "/home/hex/Projects/FastIndexer/.index";
-
-    // IndexIterator it(o.file);
-
-    // while (it.next()) {
-    //  if (fidx::find(it.file().name, "FastIndexer", 11) != -1) it.file().printF();
-    // }
-
-    searchIndex("FastIndexer", o);
-
-    return 0;
-
+int main(const int argc, const char* argv[]) {
     // TODO: maybe interactive cli
     if (argc <= 1) {
         std::cout << "FastIndexer v" << VERSION << '\n' << HELP_MSG << '\n';
@@ -125,42 +119,85 @@ int main(int argc, const char* argv[]) {
     if (application_ec) application_directory = fs::current_path().string();
     options.work_dir = application_directory.c_str();
 
-    // parse falgs
+    // parse flags
     for (int i = 1; i < argc; i++) {
         const char* arg = argv[i];
-        const size_t argl = strlen(arg);
+        const u64 argl = strlen(arg);
         if (argl == 0 || arg[0] != '-') continue;
 
         bool not_found = true;
-        for (size_t j = 0; j < FLAG_LEN; j++) {
-            Hook hook = FLAGS[j];
 
-            if (strcmp(arg, hook.name) == 0) {
+        const char* eq = strchr(arg, '=');
+        const bool has_value = eq != nullptr;
+        const u64 len = has_value ? static_cast<u64>(eq - arg) : argl;
+
+        for (u64 j = 0; j < FLAG_LEN; j++) {
+            const Hook& hook = HOOKS[j];
+            const HookType type = hook.type;
+
+            const bool matches_name =
+                strlen(hook.name) == len &&
+                strncmp(arg, hook.name, len) == 0;
+
+            const bool matches_alias =
+                hook.alias != nullptr &&
+                strlen(hook.alias) == len &&
+                strncmp(arg, hook.alias, len) == 0;
+
+            if (matches_name || matches_alias) {
                 not_found = false;
-                if (hook.type == HookType::String) {
-                    if (i + 1 < argc) *((const char**) hook.ptr) = argv[++i];
-                    else {
-                        std::cerr << "Flag " << hook.name << " expects a value\n";
+
+                if (type == HookType::String) {
+                    if (!has_value) {
+                        std::cerr << "Flag " << hook.name
+                                  << " expects a string value\n";
                         return 1;
                     }
+
+                    *static_cast<const char**>(hook.ptr) = eq + 1;
                 }
-                else *((bool*)hook.ptr) = hook.type == HookType::Boolean;
+                else if (type == HookType::INT64) {
+                    if (!has_value) {
+                        std::cerr << "Flag " << hook.name << " expects a natural number value\n";
+                        return 1;
+                    }
+
+                    char* end = nullptr;
+                    const i64 value = strtoll(eq + 1, &end, 10);
+
+                    if (end == eq + 1 || *end != '\0') {
+                        cerr << "Invalid value '";
+                        cerr.write(eq + 1, argl - len);
+                        cerr << "' for " << hook.name << ". Expected unsigned long value";
+                        return 1;
+                    }
+                    *static_cast<i64*>(hook.ptr) = value;
+                }
+                else {
+                    *static_cast<bool*>(hook.ptr) =
+                        type == HookType::Boolean;
+                }
+
                 break;
             }
         }
-        if (not_found && !fs::exists(pathFromUtf8(arg))) {
+
+        if (not_found) {
             std::cerr << "Unknown flag " << arg << '\n';
             return 1;
         }
     }
 
+    // if (options.print_options)
+        // print_options(std::cout);
+
     for (int i = 1; i < argc; i++) {
         const char* arg = argv[i];
-        const size_t argl = strlen(arg);
+        u64 argl = strlen(arg);
         if (argl == 0) continue;
         if (arg[0] == '-') {
-            for (size_t j = 0; j < FLAG_LEN; j++) {
-                Hook hook = FLAGS[j];
+            for (u64 j = 0; j < FLAG_LEN; j++) {
+                Hook hook = HOOKS[j];
                 if (strcmp(arg, hook.name) == 0) {
                     if (hook.type == HookType::String) i++;
                     break;
@@ -169,7 +206,7 @@ int main(int argc, const char* argv[]) {
             continue;
         }
 
-        const size_t start = time();
+        const u64 start = time();
         if (!strcmp(argv[i], "index")) {
             if (++i >= argc) {
                 std::cerr << "No path to index provided";
@@ -182,8 +219,9 @@ int main(int argc, const char* argv[]) {
 
             bool indexed = false;
             for (; i < argc; i++) {
-                size_t argl = strlen(argv[i]);
-                if (argl > 0 && (argv[i][0] != '-' || fs::exists(pathFromUtf8(argv[i])))) {
+                argl = strlen(argv[i]);
+                // if (argl > 0 && (argv[i][0] != '-' || fs::exists(pathFromUtf8(argv[i])))) {
+                if (argl > 0) {
                     cout << "Indexing " << argv[i] << " to " << options.getOutput() << "...\n";
                     indexFolder(argv[i], options, indexed);
                     indexed = true;
